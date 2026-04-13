@@ -1,0 +1,14 @@
+# Generated output
+output/
+uploads/
+
+# Environment secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/

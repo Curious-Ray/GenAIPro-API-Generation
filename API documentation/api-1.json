@@ -1,0 +1,1924 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GenAIPro API",
+    "version": "1.0.0",
+    "description": "GenAIPro provides APIs to integrate AI services including:\n- **Labs (Voice AI)** — High-quality Text-to-Speech with 1000+ voices\n- **Veo** — AI video and image generation\n\n## Base URL\n```\nhttps://genaipro.vn/api\n```\n\n## Authentication\nAll API endpoints require a **Bearer Token** in the `Authorization` header.\n\n### Get an API Token\n1. Visit [genaipro.vn](https://genaipro.vn) and sign in to your account\n2. Click your **avatar** → **Manage Account** → **API Key**\n3. Click **\"Create API Key\"** — the token will be displayed\n\n### Usage\n```bash\ncurl -X GET https://genaipro.vn/api/v2/me \\\n  --header 'Authorization: Bearer <token>'\n```\n\n## WebSocket Notifications\nGenAIPro provides real-time notifications for Labs task progress via WebSocket.\n\n### Connection\n```\nwss://genaipro.vn/ws?token=<your_api_token>\n```\n\n### Events\n\n#### `labs_status_updated`\nSent when a Labs TTS task progresses. The `process_percentage` field indicates completion progress (0–100).\n\n```json\n{\n  \"type\": \"labs_status_updated\",\n  \"payload\": {\n    \"task_id\": \"bc69572b-c2d8-43c1-b913-14353e096622\",\n    \"process_percentage\": 43\n  }\n}\n```\n\nWhen `process_percentage` reaches `100`, the task is complete. You can then fetch the result via `GET /v1/labs/task/{task_id}`.\n",
+    "contact": {
+      "name": "GenAIPro Support",
+      "url": "https://t.me/genaipro_vn"
+    },
+    "x-logo": {
+      "url": "https://genaipro.vn/favicon.png"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://genaipro.vn/api",
+      "description": "Production"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "User",
+      "description": "User account information"
+    },
+    {
+      "name": "Labs",
+      "description": "Voice AI — Text-to-Speech with 1000+ voices"
+    },
+    {
+      "name": "Veo V1",
+      "description": "⚠️ **Deprecated** — Use [Veo V2](#tag/veo-v2) instead.\n\nAI video and image generation (V1 — SSE streaming, synchronous).\n"
+    },
+    {
+      "name": "Veo V2",
+      "description": "AI video and image generation (V2 — async JSON, polling).\n\n## Differences from V1\n\n| | V1 (`/v1/veo`) | V2 (`/v2/veo`) |\n|---|---|---|\n| Response format | SSE stream | JSON |\n| Processing | Synchronous (waits until complete) | Asynchronous (returns immediately) |\n| HTTP status | 200 OK (after completion) | 202 Accepted (immediately) |\n| Progress tracking | SSE events | Polling `GET /v2/veo/tasks/:id` |\n| Rate limit | None | 30 req/min (create, histories), 30 req/min (polling) |\n\n## Usage Flow\n\n```\n1. POST /v2/veo/text-to-video   →  202 { histories: [{id, status: \"processing\"}] }\n2. GET  /v2/veo/tasks/{id}       →  200 { status: \"processing\" }    (polling)\n3. GET  /v2/veo/tasks/{id}       →  200 { status: \"completed\", file_urls: [...] }\n```\n\n## Credits\n\nEach creation request costs **1 credit** (regardless of `number_of_videos` or `number_of_images`). Failed tasks are automatically refunded.\n\n## Rate Limits\n\n| Endpoint | Limit | Window |\n|----------|-------|--------|\n| Create video/image (POST) | 30 requests | 60 seconds |\n| Histories (GET /histories) | 30 requests | 60 seconds |\n| Poll task (GET /tasks/:id) | 30 requests | 60 seconds |\n\nRate limit response: `429 Too Many Requests` with headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.\n"
+    }
+  ],
+  "paths": {
+    "/v2/me": {
+      "get": {
+        "operationId": "getUserInfo",
+        "summary": "Get User Info",
+        "description": "Get basic user information including ID, username, and balance.",
+        "tags": [
+          "User"
+        ],
+        "responses": {
+          "200": {
+            "description": "User information",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "User ID",
+                      "example": "abc123"
+                    },
+                    "username": {
+                      "type": "string",
+                      "description": "Username",
+                      "example": "johndoe"
+                    },
+                    "balance": {
+                      "type": "number",
+                      "description": "Account balance",
+                      "example": 50000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/labs/voices": {
+      "get": {
+        "operationId": "getVoices",
+        "summary": "Get Voices",
+        "description": "Get list of available voices for Text-to-Speech.\n\n> **Rate limit:** 60 requests/minute\n",
+        "tags": [
+          "Labs"
+        ],
+        "parameters": [
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "maximum": 100
+            },
+            "description": "Number of voices to return. Maximum 100."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            },
+            "description": "Page number for pagination (0-indexed)."
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Search term to filter voices by name or description. If a 20-character voice ID is provided, it also searches default voices."
+          },
+          {
+            "name": "gender",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by gender (e.g. `male`, `female`)."
+          },
+          {
+            "name": "age",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by age group (e.g. `young`, `middle_aged`, `old`)."
+          },
+          {
+            "name": "accent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by accent (e.g. `american`, `british`, `australian`)."
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by language (e.g. `en`, `vi`, `ja`)."
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by locale."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "professional",
+                "famous",
+                "high_quality"
+              ]
+            },
+            "description": "Filter by voice category."
+          },
+          {
+            "name": "use_cases",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by use case (e.g. `narration`, `conversational`)."
+          },
+          {
+            "name": "descriptives",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by descriptive tags."
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Filter featured voices only."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Sort criteria for results."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of voices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Voice"
+                  }
+                },
+                "example": [
+                  {
+                    "public_owner_id": "owner123",
+                    "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+                    "date_unix": 1700000000,
+                    "name": "George",
+                    "accent": "British",
+                    "gender": "male",
+                    "age": "middle_aged",
+                    "descriptive": "warm",
+                    "use_case": "narration",
+                    "category": "professional",
+                    "language": "en",
+                    "locale": null,
+                    "description": "A warm, professional British male voice.",
+                    "preview_url": "https://example.com/preview.mp3",
+                    "image_url": "https://example.com/avatar.jpg",
+                    "rate": 0,
+                    "free_users_allowed": true,
+                    "featured": false,
+                    "verified_languages": [
+                      {
+                        "language": "en",
+                        "model_id": "eleven_multilingual_v2",
+                        "accent": "British",
+                        "locale": null,
+                        "preview_url": "https://example.com/preview-en.mp3"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/labs/credits": {
+      "get": {
+        "operationId": "getLabsCredits",
+        "summary": "Get Labs Credits",
+        "description": "Get Voice AI credits information for current user.",
+        "tags": [
+          "Labs"
+        ],
+        "responses": {
+          "200": {
+            "description": "Credits list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "amount": {
+                        "type": "number",
+                        "description": "Credit amount remaining",
+                        "example": 100000
+                      },
+                      "expire_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Expiration date (ISO 8601)",
+                        "example": "2026-06-30T23:59:59Z"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/labs/task": {
+      "post": {
+        "operationId": "createTtsTask",
+        "summary": "Create TTS Task",
+        "description": "Create a Text-to-Speech task with Labs.",
+        "tags": [
+          "Labs"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "input",
+                  "voice_id",
+                  "model_id"
+                ],
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "description": "Text to convert to speech",
+                    "example": "Xin chào, đây là GenAIPro"
+                  },
+                  "voice_id": {
+                    "type": "string",
+                    "description": "Voice ID (from `/v1/labs/voices`)"
+                  },
+                  "model_id": {
+                    "type": "string",
+                    "description": "Model ID",
+                    "enum": [
+                      "eleven_multilingual_v2",
+                      "eleven_turbo_v2_5",
+                      "eleven_flash_v2_5",
+                      "eleven_v3"
+                    ],
+                    "example": "eleven_multilingual_v2"
+                  },
+                  "stability": {
+                    "type": "number",
+                    "default": 0.75,
+                    "description": "Stability (0-1)"
+                  },
+                  "similarity": {
+                    "type": "number",
+                    "default": 0.5,
+                    "description": "Similarity (0-1)"
+                  },
+                  "style": {
+                    "type": "number",
+                    "default": 0,
+                    "description": "Style exaggeration (0-1)"
+                  },
+                  "speed": {
+                    "type": "number",
+                    "default": 1,
+                    "description": "Speed (0.7-1.2)"
+                  },
+                  "use_speaker_boost": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Speaker boost"
+                  },
+                  "call_back_url": {
+                    "type": "string",
+                    "description": "Callback URL — will be called when the task completes"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Task created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task_id": {
+                      "type": "string",
+                      "description": "ID of the created task",
+                      "example": "abc123-def456"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "getTaskHistory",
+        "summary": "Task History",
+        "description": "Get TTS task history.",
+        "tags": [
+          "Labs"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            },
+            "description": "Page number"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 20
+            },
+            "description": "Number of tasks per page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated task list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tasks": {
+                      "type": "array",
+                      "description": "List of tasks. Returns `[]` when there are no tasks.",
+                      "items": {
+                        "$ref": "#/components/schemas/LabsTask"
+                      }
+                    },
+                    "total": {
+                      "type": "number",
+                      "description": "Total number of tasks"
+                    },
+                    "page": {
+                      "type": "integer",
+                      "description": "Current page"
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "description": "Items per page"
+                    }
+                  }
+                },
+                "example": {
+                  "tasks": [
+                    {
+                      "id": "abc123-def456",
+                      "input": "Xin chào",
+                      "voice_id": "21m00Tcm4TlvDq8ikWAM",
+                      "model_id": "eleven_multilingual_v2",
+                      "style": 0,
+                      "speed": 1,
+                      "use_speaker_boost": true,
+                      "similarity": 0.5,
+                      "stability": 0.75,
+                      "created_at": "2026-03-31T10:00:00Z",
+                      "status": "completed",
+                      "result": "https://media.genaipro.vn/audio/abc123.mp3",
+                      "subtitle": ""
+                    }
+                  ],
+                  "total": 1,
+                  "page": 1,
+                  "limit": 20
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/labs/task/{task_id}": {
+      "get": {
+        "operationId": "getTask",
+        "summary": "Get Task",
+        "description": "Get details of a TTS task.",
+        "tags": [
+          "Labs"
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Task ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabsTask"
+                },
+                "example": {
+                  "id": "abc123-def456",
+                  "input": "Xin chào, đây là GenAIPro",
+                  "voice_id": "21m00Tcm4TlvDq8ikWAM",
+                  "model_id": "eleven_multilingual_v2",
+                  "style": 0,
+                  "speed": 1,
+                  "use_speaker_boost": true,
+                  "similarity": 0.5,
+                  "stability": 0.75,
+                  "created_at": "2026-03-31T10:00:00Z",
+                  "status": "completed",
+                  "result": "https://media.genaipro.vn/audio/abc123.mp3",
+                  "subtitle": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTask",
+        "summary": "Delete Task",
+        "description": "Delete a TTS task.",
+        "tags": [
+          "Labs"
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Task ID to delete"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task deleted successfully"
+          }
+        }
+      }
+    },
+    "/v1/labs/task/subtitle/{task_id}": {
+      "post": {
+        "operationId": "exportSubtitle",
+        "summary": "Export Subtitle",
+        "description": "Export subtitles from a TTS task.",
+        "tags": [
+          "Labs"
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Task ID"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "max_characters_per_line": {
+                    "type": "number",
+                    "description": "Maximum characters per subtitle line",
+                    "default": 42
+                  },
+                  "max_lines_per_cue": {
+                    "type": "number",
+                    "description": "Maximum lines per subtitle cue",
+                    "default": 2
+                  },
+                  "max_seconds_per_cue": {
+                    "type": "number",
+                    "description": "Maximum seconds per subtitle cue",
+                    "default": 7
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Subtitle exported successfully"
+          }
+        }
+      }
+    },
+    "/v1/veo/credits": {
+      "get": {
+        "operationId": "getVeoCredits",
+        "summary": "Get Veo Credits",
+        "deprecated": true,
+        "description": "⚠️ **Deprecated** — Use `GET /v2/veo/credits` instead.\n\nGet Veo credit quota and usage for current user.\n",
+        "tags": [
+          "Veo V1"
+        ],
+        "responses": {
+          "200": {
+            "description": "Credits list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "quota": {
+                        "type": "integer",
+                        "description": "Total credit quota",
+                        "example": 100
+                      },
+                      "used": {
+                        "type": "integer",
+                        "description": "Number of credits used",
+                        "example": 23
+                      },
+                      "expires_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "description": "Expiration date (ISO 8601). Can be null.",
+                        "example": "2026-06-30T23:59:59Z"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/veo/histories": {
+      "get": {
+        "operationId": "getVeoHistories",
+        "summary": "Veo History",
+        "deprecated": true,
+        "description": "⚠️ **Deprecated** — Use `GET /v2/veo/histories` instead.\n\nGet video/image generation history.\n",
+        "tags": [
+          "Veo V1"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            },
+            "description": "Page number for pagination"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 20
+            },
+            "description": "Number of items per page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VeoHistory"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "Total number of items"
+                    },
+                    "page": {
+                      "type": "integer",
+                      "description": "Current page number"
+                    },
+                    "page_size": {
+                      "type": "integer",
+                      "description": "Number of items per page"
+                    },
+                    "total_pages": {
+                      "type": "integer",
+                      "description": "Total number of pages"
+                    }
+                  }
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "abc123",
+                      "prompt": "A cat playing in the garden",
+                      "file_urls": [
+                        "https://example.com/video1.mp4"
+                      ],
+                      "status": "MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                      "created_at": "2026-03-30T10:00:00Z"
+                    }
+                  ],
+                  "total": 50,
+                  "page": 1,
+                  "page_size": 20,
+                  "total_pages": 3
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/veo/text-to-video": {
+      "post": {
+        "operationId": "textToVideo",
+        "summary": "Text to Video",
+        "deprecated": true,
+        "description": "⚠️ **Deprecated** — Use `POST /v2/veo/text-to-video` instead.\n\nGenerate one or more videos from a text prompt. Response is streamed via **Server-Sent Events (SSE)**.\n\n### SSE Events\n| Event | Data | Description |\n|-------|------|-------------|\n| `video_generation_status` | `\"starting\"` | Generation has started |\n| `video_generation_status` | `\"processing\"` | Video is being processed |\n| `video_generation_complete` | Array of history objects | Generation complete |\n| `error` | Error object | An error occurred |\n",
+        "tags": [
+          "Veo V1"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt",
+                  "aspect_ratio",
+                  "number_of_videos"
+                ],
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description of the video to generate",
+                    "example": "A cat playing with a ball in a garden"
+                  },
+                  "aspect_ratio": {
+                    "type": "string",
+                    "description": "Video aspect ratio",
+                    "enum": [
+                      "VIDEO_ASPECT_RATIO_LANDSCAPE",
+                      "VIDEO_ASPECT_RATIO_PORTRAIT"
+                    ],
+                    "example": "VIDEO_ASPECT_RATIO_LANDSCAPE"
+                  },
+                  "number_of_videos": {
+                    "type": "integer",
+                    "description": "Number of videos to generate (1–4)",
+                    "minimum": 1,
+                    "maximum": 4,
+                    "example": 2
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE stream of generation events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "event: video_generation_status\ndata: \"starting\"\n\nevent: video_generation_status\ndata: \"processing\"\n\nevent: video_generation_complete\ndata: [{\"id\":\"abc123\",\"prompt\":\"A cat playing with a ball in a garden\",\"file_url\":\"https://example.com/video1.mp4\",\"status\":\"completed\",\"created_at\":\"2026-03-30T10:00:00+07:00\"}]\n"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/veo/frames-to-video": {
+      "post": {
+        "operationId": "framesToVideo",
+        "summary": "Frames to Video",
+        "deprecated": true,
+        "description": "⚠️ **Deprecated** — Use `POST /v2/veo/frames-to-video` instead.\n\nGenerate video from a start image (required) and optional end image. Uses **multipart/form-data**. Response is streamed via **Server-Sent Events (SSE)**.\n\n### SSE Events\n| Event | Data | Description |\n|-------|------|-------------|\n| `video_generation_status` | `\"starting\"` | Generation has started |\n| `video_generation_status` | `\"uploading_images\"` | Uploading images |\n| `video_generation_status` | `\"processing\"` | Video is being processed |\n| `video_generation_complete` | Array of history objects | Generation complete |\n| `error` | Error object | An error occurred |\n",
+        "tags": [
+          "Veo V1"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "start_image",
+                  "prompt",
+                  "aspect_ratio",
+                  "number_of_videos"
+                ],
+                "properties": {
+                  "start_image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Start frame image file"
+                  },
+                  "end_image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "End frame image file (optional)"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description to guide the video generation"
+                  },
+                  "aspect_ratio": {
+                    "type": "string",
+                    "description": "Video aspect ratio",
+                    "enum": [
+                      "VIDEO_ASPECT_RATIO_LANDSCAPE",
+                      "VIDEO_ASPECT_RATIO_PORTRAIT"
+                    ]
+                  },
+                  "number_of_videos": {
+                    "type": "string",
+                    "description": "Number of videos to generate (1–4). Sent as string in form data."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE stream of generation events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/veo/ingredients-to-video": {
+      "post": {
+        "operationId": "ingredientsToVideo",
+        "summary": "Ingredients to Video",
+        "deprecated": true,
+        "description": "⚠️ **Deprecated** — Use `POST /v2/veo/ingredients-to-video` instead.\n\nGenerate video from 1–3 reference images and a text prompt. Uses **multipart/form-data**. The aspect ratio is fixed to landscape. Response is streamed via **Server-Sent Events (SSE)**.\n\n### SSE Events\n| Event | Data | Description |\n|-------|------|-------------|\n| `video_generation_status` | `\"starting\"` | Generation has started |\n| `video_generation_status` | `\"uploading_images\"` | Uploading reference images |\n| `video_generation_status` | `\"processing\"` | Video is being processed |\n| `video_generation_complete` | Array of history objects | Generation complete |\n| `error` | Error object | An error occurred |\n",
+        "tags": [
+          "Veo V1"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reference_images",
+                  "prompt",
+                  "number_of_videos"
+                ],
+                "properties": {
+                  "reference_images": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Reference image files (1–3 images required)",
+                    "minItems": 1,
+                    "maxItems": 3
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description to guide the video generation"
+                  },
+                  "number_of_videos": {
+                    "type": "string",
+                    "description": "Number of videos to generate (1–4). Sent as string in form data."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE stream of generation events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/veo/create-image": {
+      "post": {
+        "operationId": "createImage",
+        "summary": "Create Image",
+        "deprecated": true,
+        "description": "⚠️ **Deprecated** — Use `POST /v2/veo/create-image` instead.\n\nGenerate one or more AI images from a text prompt, with optional reference images. Uses **multipart/form-data**. Response is streamed via **Server-Sent Events (SSE)**.\n\n### SSE Events\n| Event | Data | Description |\n|-------|------|-------------|\n| `image_generation_status` | `\"uploading_images\"` | Uploading reference images (if provided) |\n| `image_generation_status` | `\"generating\"` | Image is being generated |\n| `image_generation_complete` | Array of image history objects | Generation complete |\n| `error` | Error object | An error occurred |\n",
+        "tags": [
+          "Veo V1"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt"
+                ],
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description of the image to generate"
+                  },
+                  "aspect_ratio": {
+                    "type": "string",
+                    "description": "Image aspect ratio",
+                    "enum": [
+                      "IMAGE_ASPECT_RATIO_LANDSCAPE",
+                      "IMAGE_ASPECT_RATIO_PORTRAIT"
+                    ],
+                    "default": "IMAGE_ASPECT_RATIO_LANDSCAPE"
+                  },
+                  "number_of_images": {
+                    "type": "string",
+                    "description": "Number of images to generate (1–4). Sent as string in form data.",
+                    "default": "1"
+                  },
+                  "reference_images": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Optional reference image files (0–5 images)",
+                    "maxItems": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE stream of generation events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/credits": {
+      "get": {
+        "operationId": "getVeoCreditsV2",
+        "summary": "Get Veo Credits",
+        "description": "Get Veo credit quota and usage, broken down by package.",
+        "tags": [
+          "Veo V2"
+        ],
+        "responses": {
+          "200": {
+            "description": "Credits list by package",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "quota": {
+                        "type": "integer",
+                        "description": "Total credit quota for this package",
+                        "example": 50
+                      },
+                      "used": {
+                        "type": "integer",
+                        "description": "Number of credits used from this package",
+                        "example": 10
+                      },
+                      "expires_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Package expiration date (ISO 8601)",
+                        "example": "2026-06-01T00:00:00Z"
+                      }
+                    }
+                  }
+                },
+                "example": [
+                  {
+                    "quota": 50,
+                    "used": 10,
+                    "expires_at": "2026-06-01T00:00:00Z"
+                  },
+                  {
+                    "quota": 50,
+                    "used": 5,
+                    "expires_at": "2026-07-01T00:00:00Z"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/histories": {
+      "get": {
+        "operationId": "getVeoHistoriesV2",
+        "summary": "Veo History",
+        "description": "Get paginated video/image generation history.\n\n> **Rate limit:** 30 requests/minute\n",
+        "tags": [
+          "Veo V2"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 1
+            },
+            "description": "Page number for pagination"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Number of items per page (1–100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VeoV2TaskStatus"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "Total number of items"
+                    },
+                    "page": {
+                      "type": "integer",
+                      "description": "Current page number"
+                    },
+                    "page_size": {
+                      "type": "integer",
+                      "description": "Number of items per page"
+                    },
+                    "total_pages": {
+                      "type": "integer",
+                      "description": "Total number of pages"
+                    }
+                  }
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "550e8400-e29b-41d4-a716-446655440000",
+                      "prompt": "A cat walking on the beach at sunset",
+                      "file_urls": [
+                        "https://files.genaipro.vn/video_xxx.mp4"
+                      ],
+                      "status": "completed",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    },
+                    {
+                      "id": "550e8400-e29b-41d4-a716-446655440001",
+                      "prompt": "A drone flying over mountains",
+                      "file_urls": [],
+                      "status": "processing",
+                      "created_at": "2026-04-03T10:05:00Z"
+                    }
+                  ],
+                  "total": 42,
+                  "page": 1,
+                  "page_size": 20,
+                  "total_pages": 3
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/tasks/{id}": {
+      "get": {
+        "operationId": "getVeoTaskV2",
+        "summary": "Get Task Status",
+        "description": "Poll the status of a video/image generation task. Use the task ID returned from any creation endpoint.\n\n### Status values\n\n| Status | Description |\n|--------|-------------|\n| `processing` | Task is being processed |\n| `completed` | Done — `file_urls` contains the generated files |\n| `failed` | Error — see `error` field for details. Credits are automatically refunded |\n\n> **Rate limit:** 30 requests/minute\n",
+        "tags": [
+          "Veo V2"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Task ID received from a creation endpoint"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2TaskStatus"
+                },
+                "examples": {
+                  "processing": {
+                    "summary": "Task is processing",
+                    "value": {
+                      "id": "550e8400-e29b-41d4-a716-446655440000",
+                      "prompt": "A cat walking on the beach at sunset",
+                      "file_urls": [],
+                      "status": "processing",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    }
+                  },
+                  "completed_video": {
+                    "summary": "Video generation completed",
+                    "value": {
+                      "id": "550e8400-e29b-41d4-a716-446655440000",
+                      "prompt": "A cat walking on the beach at sunset",
+                      "file_urls": [
+                        "https://files.genaipro.vn/video_550e8400.mp4"
+                      ],
+                      "status": "completed",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    }
+                  },
+                  "completed_images": {
+                    "summary": "Image generation completed (multiple files)",
+                    "value": {
+                      "id": "550e8400-e29b-41d4-a716-446655440002",
+                      "prompt": "A futuristic city at night",
+                      "file_urls": [
+                        "https://files.genaipro.vn/image_xxx_0.png",
+                        "https://files.genaipro.vn/image_xxx_1.png"
+                      ],
+                      "status": "completed",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    }
+                  },
+                  "failed": {
+                    "summary": "Task failed",
+                    "value": {
+                      "id": "550e8400-e29b-41d4-a716-446655440003",
+                      "prompt": "A cat walking on the beach at sunset",
+                      "file_urls": [],
+                      "status": "failed",
+                      "error": "Video generation timeout",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task not found or does not belong to the authenticated user"
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2RateLimitError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/text-to-video": {
+      "post": {
+        "operationId": "textToVideoV2",
+        "summary": "Text to Video",
+        "description": "Generate one or more videos from a text prompt. Returns immediately with `202 Accepted` and task IDs for polling.\n\n### Example\n\n```bash\ncurl -X POST https://api.genaipro.vn/v2/veo/text-to-video \\\n  -H \"Authorization: Bearer YOUR_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"prompt\": \"A drone flying over mountains\",\n    \"aspect_ratio\": \"VIDEO_ASPECT_RATIO_LANDSCAPE\",\n    \"number_of_videos\": 1\n  }'\n```\n\n> **Rate limit:** 30 requests/minute\n",
+        "tags": [
+          "Veo V2"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt",
+                  "aspect_ratio",
+                  "number_of_videos"
+                ],
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description of the video to generate",
+                    "example": "A cat walking on the beach at sunset"
+                  },
+                  "aspect_ratio": {
+                    "type": "string",
+                    "description": "Video aspect ratio",
+                    "enum": [
+                      "VIDEO_ASPECT_RATIO_LANDSCAPE",
+                      "VIDEO_ASPECT_RATIO_PORTRAIT"
+                    ],
+                    "example": "VIDEO_ASPECT_RATIO_LANDSCAPE"
+                  },
+                  "number_of_videos": {
+                    "type": "integer",
+                    "description": "Number of videos to generate (1–4)",
+                    "minimum": 1,
+                    "maximum": 4,
+                    "example": 2
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Tasks accepted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "histories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VeoV2History"
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "histories": [
+                    {
+                      "id": "550e8400-e29b-41d4-a716-446655440000",
+                      "prompt": "A cat walking on the beach at sunset",
+                      "file_url": "",
+                      "status": "processing",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    },
+                    {
+                      "id": "550e8400-e29b-41d4-a716-446655440001",
+                      "prompt": "A cat walking on the beach at sunset",
+                      "file_url": "",
+                      "status": "processing",
+                      "created_at": "2026-04-03T10:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (missing fields, invalid format)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2RateLimitError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/frames-to-video": {
+      "post": {
+        "operationId": "framesToVideoV2",
+        "summary": "Frames to Video",
+        "description": "Generate video from a start image (required) and optional end image, guided by a text prompt. Returns immediately with `202 Accepted`.\n\n### Example\n\n```bash\ncurl -X POST https://api.genaipro.vn/v2/veo/frames-to-video \\\n  -H \"Authorization: Bearer YOUR_TOKEN\" \\\n  -F \"start_image=@photo.jpg\" \\\n  -F \"prompt=Animate this photo with gentle motion\" \\\n  -F \"aspect_ratio=VIDEO_ASPECT_RATIO_LANDSCAPE\" \\\n  -F \"number_of_videos=1\"\n```\n\n> **Rate limit:** 30 requests/minute\n",
+        "tags": [
+          "Veo V2"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "start_image",
+                  "prompt",
+                  "aspect_ratio",
+                  "number_of_videos"
+                ],
+                "properties": {
+                  "start_image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Start frame image file (max 20MB, JPEG/PNG/WEBP)"
+                  },
+                  "end_image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "End frame image file (optional, max 20MB, JPEG/PNG/WEBP)"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description to guide the video generation"
+                  },
+                  "aspect_ratio": {
+                    "type": "string",
+                    "description": "Video aspect ratio",
+                    "enum": [
+                      "VIDEO_ASPECT_RATIO_LANDSCAPE",
+                      "VIDEO_ASPECT_RATIO_PORTRAIT"
+                    ]
+                  },
+                  "number_of_videos": {
+                    "type": "string",
+                    "description": "Number of videos to generate (1–4). Sent as string in form data."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Tasks accepted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "histories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VeoV2History"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (missing fields, file too large, invalid format)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2RateLimitError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/ingredients-to-video": {
+      "post": {
+        "operationId": "ingredientsToVideoV2",
+        "summary": "Ingredients to Video",
+        "description": "Generate video from 1–3 reference images and a text prompt. Aspect ratio defaults to landscape. Returns immediately with `202 Accepted`.\n\n> **Rate limit:** 30 requests/minute\n",
+        "tags": [
+          "Veo V2"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reference_images",
+                  "prompt",
+                  "number_of_videos"
+                ],
+                "properties": {
+                  "reference_images": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Reference image files (1–3 images, each max 20MB)",
+                    "minItems": 1,
+                    "maxItems": 3
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description to guide the video generation"
+                  },
+                  "number_of_videos": {
+                    "type": "string",
+                    "description": "Number of videos to generate (1–4). Sent as string in form data."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Tasks accepted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "histories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VeoV2History"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2RateLimitError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/veo/create-image": {
+      "post": {
+        "operationId": "createImageV2",
+        "summary": "Create Image",
+        "description": "Generate one or more AI images from a text prompt, with optional reference images. Returns immediately with `202 Accepted`.\n\n### Example\n\n```bash\ncurl -X POST https://api.genaipro.vn/v2/veo/create-image \\\n  -H \"Authorization: Bearer YOUR_TOKEN\" \\\n  -F \"prompt=A futuristic city at night\" \\\n  -F \"number_of_images=2\"\n```\n\n> **Rate limit:** 30 requests/minute\n",
+        "tags": [
+          "Veo V2"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt"
+                ],
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "description": "Text description of the image to generate"
+                  },
+                  "reference_images": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Optional reference image files (0–5 images, each max 20MB)",
+                    "maxItems": 5
+                  },
+                  "aspect_ratio": {
+                    "type": "string",
+                    "description": "Image aspect ratio",
+                    "enum": [
+                      "IMAGE_ASPECT_RATIO_LANDSCAPE",
+                      "IMAGE_ASPECT_RATIO_PORTRAIT"
+                    ],
+                    "default": "IMAGE_ASPECT_RATIO_LANDSCAPE"
+                  },
+                  "number_of_images": {
+                    "type": "string",
+                    "description": "Number of images to generate (1–4). Sent as string in form data.",
+                    "default": "1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Task accepted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2TaskStatus"
+                },
+                "example": {
+                  "id": "550e8400-e29b-41d4-a716-446655440000",
+                  "prompt": "A futuristic city at night",
+                  "file_urls": [],
+                  "status": "processing",
+                  "created_at": "2026-04-03T10:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VeoV2RateLimitError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Get your API token at [genaipro.vn](https://genaipro.vn) → Avatar → Manage Account → API Key"
+      }
+    },
+    "schemas": {
+      "Voice": {
+        "type": "object",
+        "properties": {
+          "public_owner_id": {
+            "type": "string"
+          },
+          "voice_id": {
+            "type": "string",
+            "description": "Unique voice identifier"
+          },
+          "date_unix": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Voice display name"
+          },
+          "accent": {
+            "type": "string",
+            "description": "Voice accent"
+          },
+          "gender": {
+            "type": "string",
+            "description": "Voice gender"
+          },
+          "age": {
+            "type": "string",
+            "description": "Voice age group"
+          },
+          "descriptive": {
+            "type": "string",
+            "description": "Descriptive tags"
+          },
+          "use_case": {
+            "type": "string",
+            "description": "Recommended use case"
+          },
+          "category": {
+            "type": "string",
+            "description": "Voice category",
+            "enum": [
+              "generated",
+              "cloned",
+              "premade",
+              "professional",
+              "famous",
+              "high_quality"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "description": "Primary language"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voice locale"
+          },
+          "description": {
+            "type": "string",
+            "description": "Voice description"
+          },
+          "preview_url": {
+            "type": "string",
+            "description": "URL to preview audio sample"
+          },
+          "image_url": {
+            "type": "string",
+            "description": "Voice avatar image URL"
+          },
+          "rate": {
+            "type": "number",
+            "description": "Voice usage rate"
+          },
+          "free_users_allowed": {
+            "type": "boolean"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "verified_languages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "description": "Language code"
+                },
+                "model_id": {
+                  "type": "string",
+                  "description": "Model identifier"
+                },
+                "accent": {
+                  "type": "string",
+                  "description": "Accent for this language"
+                },
+                "locale": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "preview_url": {
+                  "type": "string",
+                  "description": "Preview audio URL for this language"
+                }
+              }
+            }
+          }
+        }
+      },
+      "LabsTask": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Task ID"
+          },
+          "input": {
+            "type": "string",
+            "description": "Input text"
+          },
+          "voice_id": {
+            "type": "string",
+            "description": "Voice ID used"
+          },
+          "model_id": {
+            "type": "string",
+            "description": "Model ID used"
+          },
+          "style": {
+            "type": "number",
+            "description": "Style value"
+          },
+          "speed": {
+            "type": "number",
+            "description": "Speed value"
+          },
+          "use_speaker_boost": {
+            "type": "boolean",
+            "description": "Whether speaker boost was enabled"
+          },
+          "similarity": {
+            "type": "number",
+            "description": "Similarity value"
+          },
+          "stability": {
+            "type": "number",
+            "description": "Stability value"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation time (ISO 8601)"
+          },
+          "status": {
+            "type": "string",
+            "description": "Status: `processing`, `completed`",
+            "enum": [
+              "processing",
+              "completed"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "description": "Audio file URL (available when completed)"
+          },
+          "subtitle": {
+            "type": "string",
+            "description": "Subtitle file URL (available when completed and exported)"
+          }
+        }
+      },
+      "VeoV2History": {
+        "type": "object",
+        "description": "History item returned from V2 creation endpoints",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Task ID (use for polling via `GET /v2/veo/tasks/{id}`)",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The prompt used for generation",
+            "example": "A cat walking on the beach at sunset"
+          },
+          "file_url": {
+            "type": "string",
+            "description": "URL of the generated file (empty while processing)",
+            "example": ""
+          },
+          "status": {
+            "type": "string",
+            "description": "Task status",
+            "enum": [
+              "processing",
+              "completed",
+              "failed"
+            ],
+            "example": "processing"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp when the task was created",
+            "example": "2026-04-03T10:00:00Z"
+          }
+        }
+      },
+      "VeoV2TaskStatus": {
+        "type": "object",
+        "description": "Task status returned from polling and history endpoints",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Task ID",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The prompt used for generation",
+            "example": "A cat walking on the beach at sunset"
+          },
+          "file_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "URLs of the generated files (empty while processing)",
+            "example": []
+          },
+          "status": {
+            "type": "string",
+            "description": "Task status",
+            "enum": [
+              "processing",
+              "completed",
+              "failed"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "description": "Error message (only present when status is `failed`)"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp when the task was created"
+          }
+        }
+      },
+      "VeoV2Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error message",
+            "example": "Invalid aspect_ratio value"
+          }
+        }
+      },
+      "VeoV2RateLimitError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error message",
+            "example": "Too many requests, try again in 45s"
+          },
+          "message": {
+            "type": "string",
+            "description": "Detailed rate limit message",
+            "example": "Rate limit exceeded. Try again in 45s"
+          }
+        }
+      },
+      "VeoHistory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique identifier of the generation"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The prompt used for generation"
+          },
+          "file_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "URLs of the generated files"
+          },
+          "status": {
+            "type": "string",
+            "description": "Generation status",
+            "enum": [
+              "MEDIA_GENERATION_STATUS_ACTIVE",
+              "MEDIA_GENERATION_STATUS_SUCCESSFUL",
+              "MEDIA_GENERATION_STATUS_FAILED",
+              "MEDIA_GENERATION_STATUS_EXPIRED",
+              "MEDIA_GENERATION_STATUS_CANCELLED"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp when the generation was created"
+          }
+        }
+      }
+    }
+  }
+}
